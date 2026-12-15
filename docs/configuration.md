@@ -9,7 +9,7 @@ Start with the directory layout, then use the setting reference for the behavior
 | --- | --- |
 | Firstmate's code, private files, or project location | [FM_HOME](#fm_home) and [operational home layout](#operational-home-layout-and-state) |
 | Task windows and worker tools | [Runtime backend](#runtime-backend-configbackend--fm_backend) and [harness support](#harness-support) |
-| Worker permissions, accounts, or environment | [Codex approval review](#codex-automatic-approval-review), [Claude permission mode](#claude-permission-mode-configclaude-permission-mode), [Codex permission mode](#codex-permission-mode-configcodex-permission-mode), [persistent managed-policy failover](#persistent-managed-policy-failover), [worker account pin](#worker-account-pin-configclaude-account-configpi-account), [several Claude accounts](#several-claude-accounts-configclaude-accounts), [several Codex accounts](#several-codex-accounts-configcodex-accounts), [worker tool exclusions](#worker-tool-exclusions-configcrew-exclude-tools), [worker launch environment](#worker-launch-environment-configlaunch-env-allowlist), and its [Orca environment source](#orca-environment-source-configlaunch-env-tmux-session) |
+| Worker permissions, accounts, or environment | [Codex approval review](#codex-automatic-approval-review), [Claude permission mode](#claude-permission-mode-configclaude-permission-mode), [Codex permission mode](#codex-permission-mode-configcodex-permission-mode), [persistent managed-policy failover](#persistent-managed-policy-failover), [worker account pin](#worker-account-pin-configclaude-account-configpi-account), [several Claude accounts](#several-claude-accounts-configclaude-accounts), [several Codex accounts](#several-codex-accounts-configcodex-accounts), [worker tool exclusions](#worker-tool-exclusions-configcrew-exclude-tools), [lean Claude workers](#lean-claude-workers-configclaude-worker-lean), [worker launch environment](#worker-launch-environment-configlaunch-env-allowlist), and its [Orca environment source](#orca-environment-source-configlaunch-env-tmux-session) |
 | Backlog, preferences, and memory | [Backlog backend](#backlog-backend-taskstoml--configbacklog-backend), [captain preferences](#captain-preferences-datacaptainmd--datacaptain-sharedmd), [external memory tiers](#external-memory-tiers-memory-layering-section), [record export](#record-export-configrecord-export-root), [startup memory budget](#startup-memory-budget-configstartup-memory-budget), and [stow guard](#stow-guard-configstow-guard) |
 | Supervision and presentation | [Pi supervision branch](#pi-supervision-branch), [supervision host](#supervision-host-configsupervision-host), [Codex native Stop park](#codex-native-stop-park-configcodex-stop-park), [away standing-order dispatch](#away-standing-order-dispatch-configaway-standing-dispatch), [warm-cache compaction](#warm-cache-compaction-configwarm-compact), [freshness gate](#freshness-gate-configfm-ask-freshness), and [Calm preference](#calm-preference-configcalm) |
 | Persistent secondmates | [Secondmate routes](#secondmate-routes-datasecondmatesmd) |
@@ -1947,6 +1947,25 @@ Names present in the registry produce no report; unknown or unverified names do 
 Each relaunch installs a fresh worker extension with the home's current list, so the replacement performs the same check.
 
 [`bin/fm-exclude-tools-lib.sh`](../bin/fm-exclude-tools-lib.sh) implements parsing and pre-launch validation for this contract; [`bin/fm-spawn.sh`](../bin/fm-spawn.sh)'s header owns the launch-flag mechanics.
+
+## Lean Claude workers (config/claude-worker-lean)
+
+The optional local, gitignored `config/claude-worker-lean` presence flag starts this home's Claude ship and scout workers without the account-level and machine-level extras an interactive session loads.
+Every Claude Code session loads the account's claude.ai connectors, the Claude in Chrome tools, every configured MCP server, and the user's selected output style, and a launched worker then carries their tool names, server instructions, and style text at the start of its context whether or not its task uses them.
+With many connectors that fixed cost can be tens of kilobytes per worker start.
+
+When the file exists, each Claude ship and scout spawn and relaunch adds `"disableClaudeAiConnectors":true` and `"outputStyle":"default"` to the launch's inline `--settings` JSON and launches with `--no-chrome --strict-mcp-config`.
+Workers then load no claude.ai connectors, no Chrome tools, no MCP servers from user, project, or plugin configuration (Firstmate passes no `--mcp-config`), and no output style.
+A worker that needs a connector or MCP server, such as a documentation lookup service, loses it too, so leave the file absent in a home whose workers rely on one.
+The settings apply to that worker session only and never change the user's own settings files.
+
+With no file, every launch is unchanged.
+A secondmate's own agent, the primary session, and raw launch commands are never changed, and the flag has no effect on runtimes other than Claude Code.
+T3 Code owns its provider command, so the flag does not reach a T3 Code worker.
+The file is read from this home's own configuration directory on every launch, so a change reaches the next worker or relaunch without a restart.
+It is not in the inherited configuration set, so a secondmate home's workers use it only when that home has its own file.
+
+[`bin/fm-spawn.sh`](../bin/fm-spawn.sh)'s header owns the launch-flag mechanics.
 
 ## Worker account pin (config/claude-account, config/pi-account)
 

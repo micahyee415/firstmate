@@ -535,6 +535,12 @@
 #   and its operator contract. Resolve it with bin/fm-exclude-tools-lib.sh
 #   before provisioning; __PIEXCLUDE__ and __CLAUDEEXCLUDE__ below own the Pi and
 #   Claude launch substitutions.
+# Lean Claude workers (config/claude-worker-lean):
+#   Opt-in presence flag; docs/configuration.md "Lean Claude workers" owns the
+#   operator contract. When present, every Claude ship and scout launch built
+#   from the template (spawn and relaunch) adds "disableClaudeAiConnectors":true
+#   and "outputStyle":"default" to its inline --settings JSON and carries
+#   __CLAUDELEAN__ below. Secondmate launches are never changed.
 # Worker account pin (config/claude-account, config/pi-account):
 #   Opt-in. docs/configuration.md's "Worker account pin" section owns unpinned
 #   account selection. A present file pins every supported launch of
@@ -595,6 +601,9 @@
 #                  Code drops a disallowed tool's schema from every request, and
 #                  a later flag always follows so the variadic option cannot
 #                  swallow the launch prompt.
+#     __CLAUDELEAN__ optional `--no-chrome --strict-mcp-config ` on Claude ship
+#                  and scout launches when config/claude-worker-lean is present
+#                  (supplies its own trailing space, empty otherwise)
 #     __PIRESUME__ optional relaunch-only `--session <reference>` that keeps a
 #                  Pi replacement on the session the endpoint's runtime already
 #                  reports (relaunch_resume_args below owns it; it supplies its
@@ -977,6 +986,9 @@ if [ "$LAVISH_AXI_HOST_CONFIG_PRESENT" = 1 ]; then
   esac
 fi
 if ! KEEP_AI_TRAILERS=$(fm_config_source_present "$CONFIG/keep-ai-trailers"); then
+  exit 1
+fi
+if ! CLAUDE_WORKER_LEAN=$(fm_config_source_present "$CONFIG/claude-worker-lean"); then
   exit 1
 fi
 # Set by the forge agreement below for a forge=external ship.
@@ -3010,7 +3022,7 @@ launch_template() {
   claude)
     printf '%s' 'CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION=false CLAUDE_CODE_SEND_FEEDBACK=0 claude __CLAUDERESUME____CLAUDEPERMFLAG__ __CLAUDEADDDIRS__--settings __CLAUDESETTINGS__ '
     if [ "$kind" != secondmate ]; then
-      printf '%s' '__CLAUDEEXCLUDE__'
+      printf '%s' '__CLAUDELEAN____CLAUDEEXCLUDE__'
       printf '%s' "--append-system-prompt '$(spawn_claude_task_channel_statement)' "
     fi
     # Claude Code strips invisible characters, U+2063 included, from the
@@ -7870,12 +7882,21 @@ LAUNCH=${LAUNCH//__CLAUDEPERMFLAG__/$CLAUDE_PERM_FLAG}
 CLAUDE_EXCLUDE=
 [ -z "$EXCLUDE_TOOLS" ] || [ "$HARNESS" != claude ] || CLAUDE_EXCLUDE="--disallowedTools $(shell_quote "$EXCLUDE_TOOLS") "
 LAUNCH=${LAUNCH//__CLAUDEEXCLUDE__/$CLAUDE_EXCLUDE}
+# config/claude-worker-lean (header above): only the non-secondmate template
+# carries __CLAUDELEAN__, and only the else branch below adds the lean keys.
+CLAUDE_LEAN_FLAGS=
+CLAUDE_LEAN_KEYS=
+if [ "$CLAUDE_WORKER_LEAN" = 1 ]; then
+  CLAUDE_LEAN_FLAGS='--no-chrome --strict-mcp-config '
+  CLAUDE_LEAN_KEYS=',"disableClaudeAiConnectors":true,"outputStyle":"default"'
+fi
+LAUNCH=${LAUNCH//__CLAUDELEAN__/$CLAUDE_LEAN_FLAGS}
 case "$LAUNCH" in
 *__CLAUDESETTINGS__*)
   if [ "$KIND" = secondmate ]; then
     LAUNCH=${LAUNCH//__CLAUDESETTINGS__/$(shell_quote "$STATE_REAL/$ID.claude-settings.json")}
   else
-    claude_settings="'{\"feedbackDrafts\":\"off\"__CLAUDEATTRIBUTION__}'"
+    claude_settings="'{\"feedbackDrafts\":\"off\"${CLAUDE_LEAN_KEYS}__CLAUDEATTRIBUTION__}'"
     LAUNCH=${LAUNCH//__CLAUDESETTINGS__/$claude_settings}
   fi
   ;;

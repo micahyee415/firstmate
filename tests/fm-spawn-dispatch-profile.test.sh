@@ -2383,6 +2383,95 @@ test_claude_secondmate_launch_carries_the_attribution_policy() {
   pass "a claude secondmate launch carries the attribution-off policy too"
 }
 
+# config/claude-worker-lean (docs/configuration.md "Lean Claude workers"):
+# opt-in; a worker launch gains the lean settings keys and flags, the settings
+# JSON stays valid with or without the attribution keys, and a secondmate's own
+# launch never changes.
+assert_claude_lean_absent() {  # <launch-command> <what>
+  local launch=$1 what=$2 settings
+  assert_not_contains "$launch" "--no-chrome" "$what launch must not carry --no-chrome"
+  assert_not_contains "$launch" "--strict-mcp-config" "$what launch must not carry --strict-mcp-config"
+  settings=$(claude_settings_json_arg "$launch")
+  printf '%s' "$settings" | jq -e '.feedbackDrafts == "off" and (has("disableClaudeAiConnectors") | not) and (has("outputStyle") | not)' >/dev/null \
+    || fail "$what launch settings JSON carries lean keys: $settings"
+}
+
+test_claude_worker_lean_absent_leaves_worker_launch_unchanged() {
+  local rec id out status launch
+  id=profile-claude-lean-absent-z31
+  rec=$(make_spawn_case profile-claude-lean-absent claude "$id")
+  read_case_record "$rec"
+  out=$(run_ship_spawn "$HOME_DIR" "$WT_DIR" "$FAKEBIN_DIR" "$LAUNCH_LOG" "$id" "$PROJ_DIR")
+  status=$?
+  expect_code 0 "$status" "claude spawn without claude-worker-lean should succeed"$'\n'"$out"
+  launch=$(fm_test_launch_unframe "$(cat "$LAUNCH_LOG")")
+  assert_claude_lean_absent "$launch" "unconfigured claude worker"
+  assert_attribution_policy "$launch" "unconfigured claude worker"
+  pass "an absent claude-worker-lean flag leaves the Claude worker launch unchanged"
+}
+
+test_claude_worker_lean_reaches_ship_and_scout_launches() {
+  local rec id out status launch kindflag settings doorbell
+  for kindflag in --ship --scout; do
+    id="lean-claude-${kindflag#--}-z32"
+    rec=$(make_spawn_case "lean-claude-${kindflag#--}" claude "$id")
+    read_case_record "$rec"
+    : > "$HOME_DIR/config/claude-worker-lean"
+    write_exclude_file "$HOME_DIR" 'Workflow'
+    if [ "$kindflag" = --scout ]; then
+      out=$(run_spawn "$HOME_DIR" "$WT_DIR" "$FAKEBIN_DIR" "$LAUNCH_LOG" "$id" "$PROJ_DIR" --scout)
+    else
+      out=$(run_ship_spawn "$HOME_DIR" "$WT_DIR" "$FAKEBIN_DIR" "$LAUNCH_LOG" "$id" "$PROJ_DIR")
+    fi
+    status=$?
+    expect_code 0 "$status" "claude $kindflag spawn with claude-worker-lean should succeed"$'\n'"$out"
+    launch=$(fm_test_launch_unframe "$(cat "$LAUNCH_LOG")")
+    assert_contains "$launch" "--no-chrome --strict-mcp-config --disallowedTools 'Workflow' --append-system-prompt " \
+      "claude $kindflag launch must carry the lean flags ahead of the exclusion flag"
+    settings=$(claude_settings_json_arg "$launch")
+    printf '%s' "$settings" | jq -e '.feedbackDrafts == "off" and .disableClaudeAiConnectors == true and .outputStyle == "default" and .attribution == {"commit":"","pr":"","sessionUrl":false}' >/dev/null \
+      || fail "claude $kindflag launch settings JSON lacks the lean keys or the attribution policy: $settings"
+    doorbell=$(claude_launch_brief_arg "$launch")
+    [ -n "$doorbell" ] || fail "claude $kindflag launch lost its launch prompt after the lean flags"
+  done
+  pass "claude-worker-lean reaches Claude ship and scout launches with valid settings JSON"
+}
+
+test_claude_worker_lean_settings_stay_valid_without_attribution() {
+  local rec id out status launch settings
+  id=profile-claude-lean-keep-z33
+  rec=$(make_spawn_case profile-claude-lean-keep claude "$id")
+  read_case_record "$rec"
+  : > "$HOME_DIR/config/claude-worker-lean"
+  : > "$HOME_DIR/config/keep-ai-trailers"
+  out=$(run_ship_spawn "$HOME_DIR" "$WT_DIR" "$FAKEBIN_DIR" "$LAUNCH_LOG" "$id" "$PROJ_DIR")
+  status=$?
+  expect_code 0 "$status" "claude spawn with claude-worker-lean and keep-ai-trailers should succeed"$'\n'"$out"
+  launch=$(fm_test_launch_unframe "$(cat "$LAUNCH_LOG")")
+  settings=$(claude_settings_json_arg "$launch")
+  printf '%s' "$settings" | jq -e '.feedbackDrafts == "off" and .disableClaudeAiConnectors == true and .outputStyle == "default" and (has("attribution") | not)' >/dev/null \
+    || fail "lean settings JSON is invalid or wrong without the attribution keys: $settings"
+  pass "claude-worker-lean settings JSON stays valid when the attribution keys are omitted"
+}
+
+test_claude_worker_lean_skips_secondmate_launch() {
+  local rec id sm out status launch settings
+  id=profile-secondmate-lean-z34
+  rec=$(make_spawn_case profile-secondmate-lean claude "$id")
+  read_case_record "$rec"
+  : > "$HOME_DIR/config/claude-worker-lean"
+  sm="$CASE_DIR/secondmate-home"
+  make_seeded_secondmate_home "$sm" "$id"
+  out=$(FM_TEST_CLAUDE_CONFIG_DIR="$CASE_DIR/claude-work" \
+    run_spawn "$HOME_DIR" "$WT_DIR" "$FAKEBIN_DIR" "$LAUNCH_LOG" "$id" "$sm" --secondmate)
+  status=$?
+  expect_code 0 "$status" "secondmate claude spawn with claude-worker-lean should succeed"$'\n'"$out"
+  launch=$(fm_test_launch_unframe "$(cat "$LAUNCH_LOG")")
+  assert_claude_lean_absent "$launch" "claude secondmate"
+  assert_attribution_policy "$launch" "claude secondmate"
+  pass "claude-worker-lean leaves a Claude secondmate's own launch unchanged"
+}
+
 test_active_dispatch_profile_does_not_block_secondmate_launch() {
   local rec id sm out status
   id=profile-secondmate-z16
@@ -3113,6 +3202,10 @@ test_claude_crewmate_launch_carries_the_attribution_policy
 test_keep_ai_trailers_omits_attribution_settings_and_strip_hooks
 test_keep_ai_trailers_reaches_secondmate_crew_launches
 test_claude_secondmate_launch_carries_the_attribution_policy
+test_claude_worker_lean_absent_leaves_worker_launch_unchanged
+test_claude_worker_lean_reaches_ship_and_scout_launches
+test_claude_worker_lean_settings_stay_valid_without_attribution
+test_claude_worker_lean_skips_secondmate_launch
 test_active_dispatch_profile_does_not_block_secondmate_launch
 
 echo "# all fm-spawn-dispatch-profile tests passed"
