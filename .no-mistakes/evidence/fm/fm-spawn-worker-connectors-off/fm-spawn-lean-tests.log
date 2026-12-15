@@ -1,0 +1,6 @@
+ok - an absent claude-worker-lean flag leaves the Claude worker launch unchanged
+ok - claude-worker-lean reaches Claude ship and scout launches with valid settings JSON
+ok - claude-worker-lean settings JSON stays valid when the attribution keys are omitted
+ok - claude-worker-lean leaves a Claude secondmate's own launch unchanged
+# all fm-spawn-dispatch-profile tests passed
+exit=0
